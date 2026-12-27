@@ -1,12 +1,15 @@
 /.bundle/
 /.yardoc
+/Gemfile.lock
 /_yardoc/
 /coverage/
 /doc/
 /lib/
+/logs/
 /pkg/
 /spec/reports/
 /tmp/
 *.bundle
 *.dll
 *.so
+ChangeLog
