@@ -150,11 +150,32 @@ rb_io_nonblock_set(VALUE self, VALUE value)
 
 #endif /* RUBY_IO_NONBLOCK_METHODS */
 
+struct nonblock_restore {
+    int fd;
+    int was_nonblock;
+};
+
+/*
+ * Puts O_NONBLOCK on the saved descriptor number back to its setting
+ * before the block. Other flags are kept where F_GETFL exists, and cleared
+ * where it does not. The number is not compared with the IO's descriptor,
+ * so a file opened on the same number in the block gets that setting.
+ * Ignores errors, so an EBADF from a descriptor closed in the block does
+ * not replace the block's exception.
+ */
 static VALUE
 io_nonblock_restore(VALUE arg)
 {
-    int *restore = (int *)arg;
-    set_fcntl_flags(restore[0], restore[1]);
+    const struct nonblock_restore *restore = (void *)arg;
+#ifdef F_GETFL
+    int f = fcntl(restore->fd, F_GETFL);
+    if (f == -1 || ((f & O_NONBLOCK) != 0) == restore->was_nonblock)
+        return Qnil;
+#else
+    int f = 0;
+#endif
+    (void)fcntl(restore->fd, F_SETFL,
+                restore->was_nonblock ? (f | O_NONBLOCK) : (f & ~O_NONBLOCK));
     return Qnil;
 }
 
@@ -182,12 +203,14 @@ rb_io_nonblock_block(int argc, VALUE *argv, VALUE self)
     }
 
     int current_flags = get_fcntl_flags(descriptor);
-    int restore[2] = {descriptor, current_flags};
+    struct nonblock_restore restore = {
+        descriptor, (current_flags & O_NONBLOCK) != 0
+    };
 
     if (!io_nonblock_set(descriptor, current_flags, nb))
         return rb_yield(self);
 
-    return rb_ensure(rb_yield, self, io_nonblock_restore, (VALUE)restore);
+    return rb_ensure(rb_yield, self, io_nonblock_restore, (VALUE)&restore);
 }
 #else
 #define rb_io_nonblock_set rb_f_notimplement
